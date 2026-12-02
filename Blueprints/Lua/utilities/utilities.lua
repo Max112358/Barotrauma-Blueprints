@@ -1,7 +1,7 @@
 if SERVER then return end --prevents it from running on the server
 
 
-
+--[[ this is an older version of clean string that had some redundancy in it, but I kept it around just in case the new one causes any unforeseen issues. The new one is more efficient and should accomplish the same thing, but if there are any weird edge cases where it fails to clean something that the old one cleaned, we can easily revert back to this one since I kept it intact.
 function blue_prints.clean_string(str)
     local cleaned = str
     -- Common control characters
@@ -26,6 +26,56 @@ function blue_prints.clean_string(str)
     
     return cleaned
 end
+--]]
+
+--
+function blue_prints.clean_string(str)
+    -- 1. Remove all ASCII control characters via byte range [0-31] and [127]
+    -- %z is the null byte (\000)
+    local cleaned = str:gsub("[%z\1-\31\127]", "")
+
+    -- 2. Annihilate specific Unicode "Invisible" characters
+    -- We use the byte sequences for these to ensure compatibility across Lua versions
+    local invisible_utf8 = {
+        "\226\128\139", -- Zero-width space (U+200B)
+        "\226\128\140", -- Zero-width non-joiner (U+200C)
+        "\226\128\141", -- Zero-width joiner (U+200D)
+        "\239\187\191", -- Byte Order Mark (U+FEFF)
+        "\194\173"      -- Soft Hyphen (U+00AD)
+    }
+
+    for _, char in ipairs(invisible_utf8) do
+        cleaned = cleaned:gsub(char, "")
+    end
+
+    return cleaned
+end
+
+function blue_prints.clean_string_except_newlines(str)
+    -- 1. Kill all control characters EXCEPT Newline (10) and Carriage Return (13)
+    -- Range 1: %z (null) to 9 (before newline)
+    -- Range 2: 11 to 12 (between newline and carriage return)
+    -- Range 3: 14 to 31 (after carriage return)
+    -- Also kill 127 (Delete)
+    local cleaned = str:gsub("[%z\1-\9\11-\12\14-\31\127]", "")
+
+    -- 2. Destroy Unicode "Invisible" characters (UTF-8 bytes)
+    -- This ensures zero-width joiners/spaces are annihilated
+    local invisible_utf8 = {
+        "\226\128\139", -- Zero-width space
+        "\226\128\140", -- Zero-width non-joiner
+        "\226\128\141", -- Zero-width joiner
+        "\239\187\191", -- Byte Order Mark
+        "\194\173"      -- Soft Hyphen
+    }
+
+    for _, char in ipairs(invisible_utf8) do
+        cleaned = cleaned:gsub(char, "")
+    end
+
+    return cleaned
+end
+--]]
 
 function blue_prints.escapePercent(str)
     return str:gsub("%%", "%%%%")

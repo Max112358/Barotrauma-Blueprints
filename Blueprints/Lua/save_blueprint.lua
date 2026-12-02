@@ -13,8 +13,12 @@ local function encodeAttributeString(str)
     local escaped = str:gsub(STRING_START, "\\<<<STRINGSTART>>>")
                       :gsub(STRING_END, "\\<<<STRINGEND>>>")
     
-    -- Clean the string of control characters
-    escaped = blue_prints.clean_string(escaped)
+    -- remove any literal newlines
+    escaped = escaped:gsub("\r", "")
+                     :gsub("\n", "")
+    
+    -- Clean the string of remaining bad control characters
+    escaped = blue_prints.clean_string_except_newlines(escaped)
     
     -- Wrap the escaped content with delimiters
     return STRING_START .. escaped .. STRING_END
@@ -438,8 +442,6 @@ function blue_prints.prepare_circuitbox_xml_for_saving()
     blue_prints.most_recent_circuitbox.Save(sacrificial_xml)
     local circuitbox_xml = tostring(sacrificial_xml)
 
-
-
     local components = blue_prints.most_recent_circuitbox.GetComponentString("CircuitBox").Components
     
     for i, component in ipairs(components) do
@@ -465,8 +467,8 @@ function blue_prints.prepare_circuitbox_xml_for_saving()
             local field_name = tostring(tuple.Item2.name)
             local field_value = tostring(tuple.Item2.GetValue(tuple.Item1))
             
-            field_name = blue_prints.clean_string(field_name)
-            field_value = blue_prints.clean_string(field_value)
+            field_name = blue_prints.clean_string_except_newlines(field_name)
+            field_value = blue_prints.clean_string_except_newlines(field_value)
             
             circuitbox_xml = add_encoded_attribute_to_component(
                 circuitbox_xml, 
@@ -501,6 +503,11 @@ function blue_prints.prepare_circuitbox_xml_for_saving()
     circuitbox_xml = renumber_components(circuitbox_xml)
     circuitbox_xml = round_position_values(circuitbox_xml)
     circuitbox_xml = clean_component_whitespace(circuitbox_xml)
+
+    --clean the xml string of any control characters that might cause problems one final time just in case
+    --it should be totally impossible to insert a control character in there after this
+    --the only exception is newlines
+    circuitbox_xml = blue_prints.clean_string_except_newlines(circuitbox_xml)
     
     return circuitbox_xml
 end
