@@ -1,19 +1,20 @@
-
-
---used to create netlimitedstrings
+-- used to create netlimitedstrings
 LuaUserData.RegisterType("Barotrauma.NetLimitedString")
 blue_prints.net_limited_string_type = LuaUserData.CreateStatic("Barotrauma.NetLimitedString", true)
 
---for accessing component values inside components
-LuaUserData.MakeMethodAccessible(Descriptors["Barotrauma.Item"], "GetInGameEditableProperties")
-LuaUserData.RegisterType("System.ValueTuple`2[System.Object,Barotrauma.SerializableProperty]")
+-- for accessing component values inside components (wrapped safely for sandbox)
+pcall(function ()
+    LuaUserData.MakeMethodAccessible(Descriptors["Barotrauma.Item"], "GetInGameEditableProperties")
+end)
 
---used to create immutable arrays
-LuaUserData.RegisterType("System.Collections.Immutable.ImmutableArray")
-LuaUserData.RegisterType("System.Collections.Immutable.ImmutableArray`1")
-blue_prints.immutable_array_type = LuaUserData.CreateStatic("System.Collections.Immutable.ImmutableArray", false)
+-- used to create immutable arrays
+pcall(function ()
+    LuaUserData.RegisterType("System.Collections.Immutable.ImmutableArray")
+    LuaUserData.RegisterType("System.Collections.Immutable.ImmutableArray`1")
+    blue_prints.immutable_array_type = LuaUserData.CreateStatic("System.Collections.Immutable.ImmutableArray", false)
+end)
 
---register types for components not in lua yet
-LuaUserData.RegisterType('Barotrauma.Items.Components.ConnectionSelectorComponent')
-LuaUserData.RegisterType('Barotrauma.Items.Components.DemultiplexerComponent')
-LuaUserData.RegisterType('Barotrauma.Items.Components.MultiplexerComponent')
+-- register types for components not in lua yet
+pcall(function () LuaUserData.RegisterType('Barotrauma.Items.Components.ConnectionSelectorComponent') end)
+pcall(function () LuaUserData.RegisterType('Barotrauma.Items.Components.DemultiplexerComponent') end)
+pcall(function () LuaUserData.RegisterType('Barotrauma.Items.Components.MultiplexerComponent') end)

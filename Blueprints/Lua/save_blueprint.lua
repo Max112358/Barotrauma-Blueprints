@@ -1,5 +1,4 @@
-if SERVER then return end --prevents it from running on the server
-
+if SERVER then return end -- prevents it from running on the server
 
 -- Delimiter constants
 local STRING_START = "<<<STRINGSTART>>>"
@@ -8,18 +7,18 @@ local STRING_END = "<<<STRINGEND>>>"
 -- Encodes a string to be safely stored in XML attributes
 local function encodeAttributeString(str)
     if str == nil then return "" end
-    
+
     -- First, escape any existing delimiters in the content
     local escaped = str:gsub(STRING_START, "\\<<<STRINGSTART>>>")
-                      :gsub(STRING_END, "\\<<<STRINGEND>>>")
-    
+        :gsub(STRING_END, "\\<<<STRINGEND>>>")
+
     -- remove any literal newlines
     escaped = escaped:gsub("\r", "")
-                     :gsub("\n", "")
-    
+        :gsub("\n", "")
+
     -- Clean the string of remaining bad control characters
     escaped = blue_prints.clean_string_except_newlines(escaped)
-    
+
     -- Wrap the escaped content with delimiters
     return STRING_START .. escaped .. STRING_END
 end
@@ -27,35 +26,34 @@ end
 -- Decodes a string that was stored in XML attributes
 local function decodeAttributeString(str)
     if str == nil then return "" end
-    
+
     -- Check if the string has our delimiters
     local content = str:match(STRING_START .. "(.-)" .. STRING_END)
     if not content then
         -- If no delimiters found, return original string (for backward compatibility)
         return str
     end
-    
+
     -- Unescape any escaped delimiters
     return content:gsub("\\<<<STRINGSTART>>>", STRING_START)
-                 :gsub("\\<<<STRINGEND>>>", STRING_END)
+        :gsub("\\<<<STRINGEND>>>", STRING_END)
 end
 
 local function processLabelStrings(xmlString)
     -- Process header and body attributes in Label tags
-    return xmlString:gsub('(<Label[^>]-)(header="([^"]*)")', function(prefix, full, content)
+    return xmlString:gsub('(<Label[^>]-)(header="([^"]*)")', function (prefix, full, content)
         return prefix .. 'header="' .. encodeAttributeString(content) .. '"'
-    end):gsub('(<Label[^>]-)(body="([^"]*)")', function(prefix, full, content)
+    end):gsub('(<Label[^>]-)(body="([^"]*)")', function (prefix, full, content)
         return prefix .. 'body="' .. encodeAttributeString(content) .. '"'
     end)
 end
-
 
 -- Function to process input/output node labels
 local function processNodeLabels(xmlString)
     -- Pattern to match InputNode or OutputNode sections
     local function processNodeSection(nodeSection)
         -- Process ConnectionLabelOverride tags within the node section
-        return nodeSection:gsub('(<ConnectionLabelOverride[^>]-value=)"([^"]*)"', function(prefix, content)
+        return nodeSection:gsub('(<ConnectionLabelOverride[^>]-value=)"([^"]*)"', function (prefix, content)
             -- Don't re-encode if already encoded
             if content:match("^" .. STRING_START .. ".*" .. STRING_END .. "$") then
                 return prefix .. '"' .. content .. '"'
@@ -66,19 +64,18 @@ local function processNodeLabels(xmlString)
 
     -- Process InputNode sections
     xmlString = xmlString:gsub("(<InputNode.-</InputNode>)", processNodeSection)
-    
+
     -- Process OutputNode sections
     xmlString = xmlString:gsub("(<OutputNode.-</OutputNode>)", processNodeSection)
-    
+
     return xmlString
 end
-
 
 -- Modified function to add encoded attributes to components
 local function add_encoded_attribute_to_component(xmlContent, targetId, attributeName, attributeValue)
     -- First encode the attribute value
     local encodedValue = encodeAttributeString(attributeValue)
-    
+
     -- Function to add the attribute to the specific Component element
     local function modifyComponent(componentString)
         local id = componentString:match('id="(%d+)"')
@@ -109,15 +106,13 @@ local function add_encoded_attribute_to_component(xmlContent, targetId, attribut
     return xmlContent:sub(1, circuitBoxEnd) .. modifiedCircuitBoxContent .. xmlContent:sub(circuitBoxEndTag)
 end
 
-
-
 -- Function to extract components and their IDs
 local function extractComponents(xmlString)
     local components = {}
     for id, position in xmlString:gmatch('<Component id="(%d+)" position="([^"]+)"') do
-        components[#components + 1] = {id = tonumber(id), position = position}
+        components[#components + 1] = { id = tonumber(id), position = position }
     end
-    table.sort(components, function(a, b) return a.id < b.id end)
+    table.sort(components, function (a, b) return a.id < b.id end)
     return components
 end
 
@@ -135,12 +130,12 @@ end
 -- Function to update component IDs and wire targets
 local function updateXml(xmlString, idMap)
     -- Update component IDs
-    xmlString = xmlString:gsub('<Component id="(%d+)"', function(id)
+    xmlString = xmlString:gsub('<Component id="(%d+)"', function (id)
         return string.format('<Component id="%d"', idMap[tonumber(id)])
     end)
-    
+
     -- Update wire targets
-    xmlString = xmlString:gsub('target="(%d*)"', function(target)
+    xmlString = xmlString:gsub('target="(%d*)"', function (target)
         if target ~= "" then
             local newTarget = idMap[tonumber(target)]
             if newTarget then
@@ -153,7 +148,7 @@ local function updateXml(xmlString, idMap)
             return 'target=""'
         end
     end)
-    
+
     return xmlString
 end
 
@@ -164,27 +159,20 @@ local function renumber_components(xmlString)
     return updateXml(xmlString, idMap)
 end
 
-
-
-
-
 local function find_id_within_component(component_string)
+    -- Define the pattern to match the id attribute value
+    local pattern = 'id="(%d+)"'
 
-	-- Define the pattern to match the id attribute value
-	local pattern = 'id="(%d+)"'
+    -- Extract the id value using string.match
+    local id_value = string.match(component_string, pattern)
 
-	-- Extract the id value using string.match
-	local id_value = string.match(component_string, pattern)
-
-	-- Print the result
-	if id_value then
-		return id_value
-	else
-		return ""
-	end
-
+    -- Print the result
+    if id_value then
+        return id_value
+    else
+        return ""
+    end
 end
-
 
 local function find_specific_component(xmlContent, target_component)
     -- Split the XML content into lines
@@ -215,54 +203,47 @@ local function find_specific_component(xmlContent, target_component)
     return nil, nil
 end
 
-
 local function count_component_number(xmlContent)
-
-	-- Define the pattern to match the component
-	local pattern = "<Component.-/->"
-
-	-- Initialize counter
-	local count = 0
-
-	-- Use string.gmatch to iterate over all matches
-	for _ in string.gmatch(xmlContent, pattern) do
-		count = count + 1
-	end
-	
-	return count
-
-end
-
-
-local function swap_lines_in_string(xmlContent, line1, line2)
-	-- Split the text into lines
-	local lines = {}
-	for line in string.gmatch(xmlContent, "[^\r\n]+") do
-		table.insert(lines, line)
-	end
-
-	-- Swap the specified lines
-	if line1 <= #lines and line2 <= #lines then
-		lines[line1], lines[line2] = lines[line2], lines[line1]
-	else
-		print("Error: Line numbers out of range.")
-	end
-
-	-- Join the lines back into a single string
-	local swapped_text = table.concat(lines, "\n")
-
-	return swapped_text
-end
-
-
-local function put_components_in_order(xmlContent)
-    
-    local number_of_components = count_component_number(xmlContent)
-    
-    
     -- Define the pattern to match the component
     local pattern = "<Component.-/->"
-    
+
+    -- Initialize counter
+    local count = 0
+
+    -- Use string.gmatch to iterate over all matches
+    for _ in string.gmatch(xmlContent, pattern) do
+        count = count + 1
+    end
+
+    return count
+end
+
+local function swap_lines_in_string(xmlContent, line1, line2)
+    -- Split the text into lines
+    local lines = {}
+    for line in string.gmatch(xmlContent, "[^\r\n]+") do
+        table.insert(lines, line)
+    end
+
+    -- Swap the specified lines
+    if line1 <= #lines and line2 <= #lines then
+        lines[line1], lines[line2] = lines[line2], lines[line1]
+    else
+        print("Error: Line numbers out of range.")
+    end
+
+    -- Join the lines back into a single string
+    local swapped_text = table.concat(lines, "\n")
+
+    return swapped_text
+end
+
+local function put_components_in_order(xmlContent)
+    local number_of_components = count_component_number(xmlContent)
+
+    -- Define the pattern to match the component
+    local pattern = "<Component.-/->"
+
     -- Split the XML content into lines
     local beforeLines = {}
     local componentLines = {}
@@ -275,34 +256,33 @@ local function put_components_in_order(xmlContent)
             table.insert(#componentLines == 0 and beforeLines or afterLines, line)
         end
     end
-    
-    table.sort(componentLines, function(a, b)
-    return tonumber(find_id_within_component(a)) < tonumber(find_id_within_component(b))
+
+    table.sort(componentLines, function (a, b)
+        return tonumber(find_id_within_component(a)) < tonumber(find_id_within_component(b))
     end)
-    
+
     -- Join the lines back into a single string
-    local xmlNew = table.concat(beforeLines, "\n") .. table.concat(componentLines, "\n") .. table.concat(afterLines, "\n")
-    
-    --print(xmlNew)
-    
+    local xmlNew = table.concat(beforeLines, "\n") .. table.concat(componentLines, "\n")
+        .. table.concat(afterLines, "\n")
+
+    -- print(xmlNew)
+
     return xmlNew
-
 end
-
 
 local function remove_attribute_from_components(xmlContent, attributeName)
     -- Function to remove the specified attribute from a component
     local function removeAttribute(componentString)
         -- Pattern to match traditional XML attributes
         local pattern1 = '%s*' .. attributeName .. '="[^"]+"'
-        
+
         -- Pattern to match encoded strings with delimiters
         local pattern2 = '%s*' .. attributeName .. '=<<<STRINGSTART>>>[^<]*<<<STRINGEND>>>'
-        
+
         -- Remove both types of attributes
         local result = componentString:gsub(pattern1, '')
         result = result:gsub(pattern2, '')
-        
+
         return result
     end
 
@@ -327,40 +307,37 @@ local function remove_attribute_from_components(xmlContent, attributeName)
     return xmlContent:sub(1, circuitBoxEnd) .. modifiedCircuitBoxContent .. xmlContent:sub(circuitBoxEndTag)
 end
 
-
-
-
 local function clean_component_whitespace(xmlContent)
     local function cleanComponent(componentString)
         -- Don't touch anything between STRINGSTART and STRINGEND
         local parts = {}
         local lastPos = 1
-        
+
         -- Find start and end positions of all encoded strings
         local startPos = componentString:find('<<<STRINGSTART>>>', lastPos, true)
         while startPos do
             local endPos = componentString:find('<<<STRINGEND>>>', startPos, true)
             if not endPos then break end
-            
+
             -- Add the part before the encoded string
             local beforePart = componentString:sub(lastPos, startPos - 1)
             beforePart = beforePart:gsub('%s+', ' ') -- collapse multiple spaces to single space
             table.insert(parts, beforePart)
-            
+
             -- Add the encoded string unchanged
             table.insert(parts, componentString:sub(startPos, endPos + 13))
-            
+
             lastPos = endPos + 14
             startPos = componentString:find('<<<STRINGSTART>>>', lastPos, true)
         end
-        
+
         -- Add any remaining part after the last encoded string
         if lastPos <= #componentString then
             local remaining = componentString:sub(lastPos)
             remaining = remaining:gsub('%s+', ' ')
             table.insert(parts, remaining)
         end
-        
+
         return table.concat(parts)
     end
 
@@ -376,8 +353,6 @@ local function clean_component_whitespace(xmlContent)
 
     return xmlContent:sub(1, circuitBoxEnd) .. modifiedContent .. xmlContent:sub(circuitBoxEndTag)
 end
-
-
 
 -- Function to round a number to the nearest integer
 local function round(num)
@@ -399,8 +374,8 @@ local function round_attributes(label)
         local rounded_size = string.format('size="%d,%d"', round(tonumber(size_x)), round(tonumber(size_y)))
         label = label:gsub('size="[^"]+"', rounded_size)
     end
-	
-	if label:find('pos="') then
+
+    if label:find('pos="') then
         local pos_x, pos_y = label:match('pos="([^,]+),([^"]+)"')
         local rounded_position = string.format('pos="%d,%d"', round(tonumber(pos_x)), round(tonumber(pos_y)))
         label = label:gsub('pos="[^"]+"', rounded_position)
@@ -425,25 +400,18 @@ local function round_position_values(xml_string)
     return processed_string
 end
 
-
-
-
-
-
-
-
-
-
-
 function blue_prints.prepare_circuitbox_xml_for_saving()
-    if blue_prints.most_recent_circuitbox == nil then print("no circuitbox detected") return end
+    if blue_prints.most_recent_circuitbox == nil then
+        print("no circuitbox detected")
+        return
+    end
 
     local sacrificial_xml = XElement("Root")
     blue_prints.most_recent_circuitbox.Save(sacrificial_xml)
     local circuitbox_xml = tostring(sacrificial_xml)
 
     local components = blue_prints.most_recent_circuitbox.GetComponentString("CircuitBox").Components
-    
+
     for i, component in ipairs(components) do
         -- Add the class name to component
         local class_name = nil
@@ -455,82 +423,96 @@ function blue_prints.prepare_circuitbox_xml_for_saving()
                 break
             end
         end
-        if class_name ~= nil then 
+        if class_name ~= nil then
             circuitbox_xml = add_encoded_attribute_to_component(circuitbox_xml, component.ID, 'Class', class_name)
         else
-            print("Error: couldn't find class name! Report this bug on the workshop page please! Component causing the problem: " .. tostring(component.Item.Prefab.Identifier))
-        end
-        
-        -- Add any values stored inside the component
-        local my_editables = component.Item.GetInGameEditableProperties(false)
-        for tuple in my_editables do 
-            local field_name = tostring(tuple.Item2.name)
-            local field_value = tostring(tuple.Item2.GetValue(tuple.Item1))
-            
-            field_name = blue_prints.clean_string_except_newlines(field_name)
-            field_value = blue_prints.clean_string_except_newlines(field_value)
-            
-            circuitbox_xml = add_encoded_attribute_to_component(
-                circuitbox_xml, 
-                component.ID, 
-                field_name,
-                field_value
+            print(
+                "Error: couldn't find class name! Report this bug on the workshop page please! Component causing the problem: "
+                    .. tostring(component.Item.Prefab.Identifier)
             )
         end
-        
+
+        -- Add any values stored inside the component using SerializableProperties (sandbox-safe)
+        local wifi_extra_props = { Range = true, LinkToChat = true, AllowCrossTeamCommunication = true }
+        for comp in component.Item.Components do
+            local is_wifi = tostring(comp):find("WifiComponent") ~= nil
+            for propName, prop in pairs(comp.SerializableProperties) do
+                local field_name = tostring(prop.Name)
+                local should_save = is_wifi and wifi_extra_props[field_name]
+
+                if not should_save and prop.Attributes ~= nil then
+                    for attr in prop.Attributes do
+                        if tostring(attr):find("InGameEditable") then
+                            should_save = true
+                            break
+                        end
+                    end
+                end
+
+                if should_save then
+                    local field_value = tostring(prop.GetValue(comp))
+
+                    field_name = blue_prints.clean_string_except_newlines(field_name)
+                    field_value = blue_prints.clean_string_except_newlines(field_value)
+
+                    circuitbox_xml = add_encoded_attribute_to_component(
+                        circuitbox_xml, component.ID, field_name, field_value
+                    )
+                end
+            end
+        end
+
         -- Add the item prefab itself
         circuitbox_xml = add_encoded_attribute_to_component(
-            circuitbox_xml, 
-            component.ID, 
-            'item',
-            tostring(component.Item.Prefab.Identifier)
+            circuitbox_xml, component.ID, 'item', tostring(component.Item.Prefab.Identifier)
         )
     end
-    
-    --remove stuff that shouldnt be there that gets added inside sub editor only
+
+    -- remove stuff that shouldnt be there that gets added inside sub editor only
     circuitbox_xml = remove_attribute_from_components(circuitbox_xml, "InventoryIconColor")
     circuitbox_xml = remove_attribute_from_components(circuitbox_xml, "ContainerColor")
     circuitbox_xml = remove_attribute_from_components(circuitbox_xml, "SpriteDepthWhenDropped")
 
     -- Process Label strings
     circuitbox_xml = processLabelStrings(circuitbox_xml)
-    
+
     -- Process Input/Output node labels
     circuitbox_xml = processNodeLabels(circuitbox_xml)
-    
+
     -- Cleanup and formatting
     circuitbox_xml = put_components_in_order(circuitbox_xml)
     circuitbox_xml = renumber_components(circuitbox_xml)
     circuitbox_xml = round_position_values(circuitbox_xml)
     circuitbox_xml = clean_component_whitespace(circuitbox_xml)
 
-    --clean the xml string of any control characters that might cause problems one final time just in case
-    --it should be totally impossible to insert a control character in there after this
-    --the only exception is newlines
+    -- clean the xml string of any control characters that might cause problems one final time just in case
+    -- it should be totally impossible to insert a control character in there after this
+    -- the only exception is newlines
     circuitbox_xml = blue_prints.clean_string_except_newlines(circuitbox_xml)
-    
+
     return circuitbox_xml
 end
 
-
-
-
-
-
 function blue_prints.save_blueprint(provided_path, folder)
-    if Character.Controlled == nil then print("you dont have a character") return end
-    if blue_prints.most_recent_circuitbox == nil then print("no circuitbox detected") return end
-    
+    if Character.Controlled == nil then
+        print("you dont have a character")
+        return
+    end
+    if blue_prints.most_recent_circuitbox == nil then
+        print("no circuitbox detected")
+        return
+    end
+
     -- Default to "General" folder if none specified
     folder = folder or "General"
-    
+
     -- Store the folder and filename for future use
     blue_prints.most_recent_folder = folder
     blue_prints.most_recently_used_blueprint_name = provided_path:gsub("%.txt$", "") -- Remove .txt if present
-    
+
     -- Prepare the circuit box XML
     local circuitbox_xml = blue_prints.prepare_circuitbox_xml_for_saving()
-    
+
     -- Save using the folder-aware function
     return blue_prints.saveWithFolder(provided_path, folder, circuitbox_xml)
 end
