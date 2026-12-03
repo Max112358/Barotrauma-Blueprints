@@ -1,6 +1,20 @@
 if SERVER then return end -- prevents it from running on the server
 
 local path_to_loaded_file = nil
+local IGNORED_PROPERTIES = { ["Range"] = true, ["LinkToChat"] = true }
+
+local function is_session_and_box_valid()
+    if Game.GameSession == nil or Character.Controlled == nil then
+        blue_prints.most_recent_circuitbox = nil
+        return false
+    end
+    if blue_prints.most_recent_circuitbox == nil or blue_prints.most_recent_circuitbox.Removed then
+        blue_prints.most_recent_circuitbox = nil
+        return false
+    end
+    return true
+end
+
 local has_load_completed_array = {
     ["clear_components_complete"] = false,
     ["clear_IO_label_complete"] = false,
@@ -207,31 +221,12 @@ function blue_prints.parseXML(xmlString)
         })
     end
 
-    blue_prints.add_advertisement_label(components, labels, inputNodePos, outputNodePos) -- if there is no ad, add one
-
-    --[[
-	-- Add this right before the return statement in blue_prints.parseXML:
-	print("Parsed Components:")
-	for i, component in ipairs(components) do
-		print(string.format("Component %d:", i))
-		print(string.format("  ID: %s", component.id))
-		print(string.format("  Position: (%.2f, %.2f)", component.position.x, component.position.y))
-		print(string.format("  Item: %s", component.item))
-		print(string.format("  Class: %s", component.class.name))
-		print("  Attributes:")
-		for attr, value in pairs(component.class.attributes) do
-			print(string.format("    %s: %s", attr, value))
-		end
-		print("----------")
-	end
-	--]]
+    blue_prints.add_advertisement_label(components, labels, inputNodePos, outputNodePos)
 
     return inputs, outputs, components, wires, labels, inputNodePos, outputNodePos
 end
 
 function blue_prints.check_inventory_for_requirements(components)
-    -- print("Game mode: ", Game.IsSubEditor)
-
     local missing_components = {}
 
     if Game.IsSubEditor then return missing_components end -- if in sub editor, you dont have to worry about inventory
@@ -245,8 +240,9 @@ function blue_prints.check_inventory_for_requirements(components)
 
     -- count inventory items already stored inside the box
     if blue_prints.most_recent_circuitbox ~= nil then
-        local items_already_in_box = blue_prints.get_components_currently_in_circuitbox(blue_prints
-                .most_recent_circuitbox)
+        local items_already_in_box = blue_prints.get_components_currently_in_circuitbox(
+            blue_prints.most_recent_circuitbox
+        )
 
         for resource, count in pairs(items_already_in_box) do
             local identifier = resource
@@ -300,10 +296,7 @@ function blue_prints.check_inventory_for_requirements(components)
 end
 
 function blue_prints.add_component_to_circuitbox(component, use_fpga)
-    if blue_prints.most_recent_circuitbox == nil then
-        print("No circuitbox detected")
-        return
-    end
+    if not is_session_and_box_valid() then return end
 
     -- due to refactoring I no longer need this, but will keep it for historical compatability with older blueprints
     if component.item == "oscillatorcomponent" then component.item = "oscillator" end -- these components are named strangely and break convention
@@ -315,31 +308,19 @@ function blue_prints.add_component_to_circuitbox(component, use_fpga)
 
     local item_to_add = use_fpga and ItemPrefab.GetItemPrefab("fpgacircuit") or ItemPrefab.GetItemPrefab(component.item)
     local component_position = Vector2(component.position.x, component.position.y)
-    -- print(tostring(component))
-    -- print(item_to_add)
-    -- print(blue_prints.most_recent_circuitbox)
-    -- print(blue_prints.most_recent_circuitbox.GetComponentString("CircuitBox"))
-    -- print(item_to_add)
-    -- print(component.name)
-    -- print(component_position)
-    -- print(component.item)
-
     if item_to_add == nil then
         print("Error: Invalid component data")
         return false
     end
-
-    blue_prints.most_recent_circuitbox.GetComponentString("CircuitBox").AddComponent(item_to_add, component_position)
-    -- print(string.format("Added component %s at position (%.2f, %.2f)", use_fpga and "fpgacircuit" or component.item, component_position.x, component_position.y))
+    blue_prints
+        .most_recent_circuitbox
+        .GetComponentString("CircuitBox")
+        .AddComponent(item_to_add, component_position)
 end
 
 function blue_prints.add_all_components_to_circuitbox(components, index, inventory_status)
-    if blue_prints.most_recent_circuitbox == nil then
-        print("No circuitbox detected")
-        return
-    end
-
-    index = index or 1 -- Start with the first component if no index is provided
+    if not is_session_and_box_valid() then return end
+    index = index or 1
     inventory_status = inventory_status or blue_prints.check_inventory_for_requirements(components)
 
     if index <= #components then
@@ -361,18 +342,20 @@ function blue_prints.add_all_components_to_circuitbox(components, index, invento
             blue_prints.time_delay_between_loops
         )
     else
-        -- If all components are added, print a message
-        -- print("All components added.")
-        has_load_completed_array["add_components_complete"] = true
+        local spawned_count = #blue_prints.most_recent_circuitbox.GetComponentString("CircuitBox").Components
+        if spawned_count >= #components then
+            has_load_completed_array["add_components_complete"] = true
+        else
+            Timer.Wait(
+                function () blue_prints.add_all_components_to_circuitbox(components, index, inventory_status) end,
+                blue_prints.time_delay_between_loops
+            )
+        end
     end
 end
 
 function blue_prints.add_wires_to_circuitbox_recursive(wires, index)
-    if blue_prints.most_recent_circuitbox == nil then
-        print("no circuitbox detected")
-        return
-    end
-
+    if not is_session_and_box_valid() then return end
     local first_connection = nil
     local second_connection = nil
 
@@ -384,7 +367,6 @@ function blue_prints.add_wires_to_circuitbox_recursive(wires, index)
     local output_connections = output_connection_node.Connectors
 
     if index > #wires then
-        -- print("All wires added.")
         has_load_completed_array["add_wires_complete"] = true
         return
     end
@@ -393,13 +375,10 @@ function blue_prints.add_wires_to_circuitbox_recursive(wires, index)
 
     -- select wire color
     local wire_prefab = ItemPrefab.GetItemPrefab(tostring(wire.prefab))
-    LuaUserData.MakeMethodAccessible(Descriptors["Barotrauma.CircuitBoxUI"], "SelectWire")
-    local circuitbox_ui = blue_prints
-        .most_recent_circuitbox
-        .GetComponentString("CircuitBox")
-        .UI
-        .SelectWire(nil, wire_prefab)
-
+    pcall(function ()
+        LuaUserData.MakeMethodAccessible(Descriptors["Barotrauma.CircuitBoxUI"], "SelectWire")
+        blue_prints.most_recent_circuitbox.GetComponentString("CircuitBox").UI.SelectWire(nil, wire_prefab)
+    end)
     for component_key, component_value in pairs(components) do
         local connectors = component_value.Connectors
 
@@ -417,17 +396,21 @@ function blue_prints.add_wires_to_circuitbox_recursive(wires, index)
     end
 
     if wire.from.target == nil then
-        local input_to_target = string.match(tostring(wire.from.name), "%d+")
-        first_connection = input_connections[tonumber(input_to_target)]
+        local input_to_target = tonumber(string.match(tostring(wire.from.name), "%d+")) or 0
+        first_connection = input_connections[input_to_target]
     end
 
     if wire.to.target == nil then
-        local input_to_target = string.match(tostring(wire.to.name), "%d+")
-        second_connection = output_connections[tonumber(input_to_target)]
+        local input_to_target = tonumber(string.match(tostring(wire.to.name), "%d+")) or 0
+        second_connection = output_connections[input_to_target]
     end
-
-    if first_connection and second_connection then
-        blue_prints.most_recent_circuitbox.GetComponentString("CircuitBox").AddWire(first_connection, second_connection)
+    if first_connection and second_connection and first_connection ~= second_connection then
+        pcall(function ()
+            blue_prints
+                .most_recent_circuitbox
+                .GetComponentString("CircuitBox")
+                .AddWire(first_connection, second_connection)
+        end)
     end
 
     -- Recur to the next wire
@@ -460,19 +443,11 @@ local function check_labels_changed(input_dict, output_dict)
 end
 
 function blue_prints.change_input_output_labels(input_dict, output_dict, recursion_count)
-    if blue_prints.most_recent_circuitbox == nil then
-        print("no circuitbox detected")
-        return
-    end
-
+    if not is_session_and_box_valid() then return end
+    recursion_count = recursion_count or 0
     local input_output_nodes = blue_prints.most_recent_circuitbox.GetComponentString("CircuitBox").InputOutputNodes
     local input_connection_node = blue_prints.getNthValue(input_output_nodes, 1)
     local output_connection_node = blue_prints.getNthValue(input_output_nodes, 2)
-
-    -- for k, v in pairs(input_dict) do
-    -- print(k, v)
-    -- end
-
     blue_prints
         .most_recent_circuitbox
         .GetComponentString("CircuitBox")
@@ -502,13 +477,7 @@ function blue_prints.change_input_output_labels(input_dict, output_dict, recursi
 end
 
 function blue_prints.add_advertisement_label(components, labels, inputNodePos, outputNodePos)
-    if blue_prints.most_recent_circuitbox == nil then
-        print("no circuitbox detected")
-        return
-    end
-
-    -- just add an extra label to labels table thats to the right of the rightmost component or label
-    -- dont do this if there is already an advertisement label
+    if blue_prints.most_recent_circuitbox == nil then return end
     advertisement_header = "Blueprints"
 
     for _, label in ipairs(labels) do -- if there is already an advertisement, dont add another
@@ -518,11 +487,6 @@ function blue_prints.add_advertisement_label(components, labels, inputNodePos, o
     end
 
     local furthestRight = blue_prints.getFurthestRightElement(components, labels, inputNodePos, outputNodePos)
-
-    -- print("Furthest right element type:", furthestRight.type)
-    -- print("Furthest right x-coordinate:", furthestRight.x)
-    -- print("Furthest right y-coordinate:", furthestRight.y)
-
     local function addManualLabel(id, color, posX, posY, sizeW, sizeH, header, body)
         table.insert(labels, {
             id = id,
@@ -541,12 +505,7 @@ function blue_prints.add_advertisement_label(components, labels, inputNodePos, o
 end
 
 function blue_prints.add_labels_to_circuitbox_recursive(labels, index)
-    if blue_prints.most_recent_circuitbox == nil then
-        print("no circuitbox detected")
-        return
-    end
-
-    -- Base case: if we've processed all labels, return
+    if not is_session_and_box_valid() then return end
     if index > #labels then
         has_load_completed_array["add_labels_complete"] = true
         return
@@ -568,12 +527,8 @@ function blue_prints.add_labels_to_circuitbox_recursive(labels, index)
 end
 
 function blue_prints.rename_all_labels_in_circuitbox(labels, index)
-    if blue_prints.most_recent_circuitbox == nil then
-        print("no circuitbox detected")
-        return
-    end
-
     -- Base case: if we've processed all labels, return
+    if not is_session_and_box_valid() then return end
     if index > #labels then
         has_load_completed_array["rename_labels_complete"] = true
         return
@@ -581,15 +536,6 @@ function blue_prints.rename_all_labels_in_circuitbox(labels, index)
 
     local label_nodes = blue_prints.most_recent_circuitbox.GetComponentString("CircuitBox").Labels
     local label = labels[index]
-
-    -- print(string.format("  Label %d:", i))
-    -- print(string.format("    ID: %s", label.id))
-    -- print(string.format("    Color: %s", label.color))
-    -- print(string.format("    Position: (%.2f, %.2f)", label.position.x, label.position.y))
-    -- print(string.format("    Size: %.2f x %.2f", label.size.width, label.size.height))
-    -- print(string.format("    Header: %s", label.header))
-    -- print(string.format("    Body: %s", label.body))
-
     if label.header == nil then label.header = "" end
     if label.body == nil then label.body = "" end
 
@@ -597,34 +543,29 @@ function blue_prints.rename_all_labels_in_circuitbox(labels, index)
     local label_header = blue_prints.net_limited_string_type(tostring(label.header))
     local label_body = blue_prints.net_limited_string_type(tostring(label.body))
     local label_color = blue_prints.hexToRGBA(label.color)
-
-    blue_prints
-        .most_recent_circuitbox
-        .GetComponentString("CircuitBox")
-        .RenameLabel(label_node, label_color, label_header, label_body)
-
-    -- Recursive call to process the next label
+    if label_node ~= nil then
+        pcall(function ()
+            blue_prints
+                .most_recent_circuitbox
+                .GetComponentString("CircuitBox")
+                .RenameLabel(label_node, label_color, label_header, label_body)
+        end)
+    end
     Timer.Wait(
         function () blue_prints.rename_all_labels_in_circuitbox(labels, index + 1) end,
         blue_prints.time_delay_between_loops
     )
 end
-
 local function resize_label(label_node, direction, resize_vector)
-    if blue_prints.most_recent_circuitbox == nil then
-        print("no circuitbox detected")
-        return
-    end
-
-    blue_prints.most_recent_circuitbox.GetComponentString("CircuitBox").ResizeNode(label_node, direction, resize_vector)
+    if not is_session_and_box_valid() then return end
+    blue_prints
+        .most_recent_circuitbox
+        .GetComponentString("CircuitBox")
+        .ResizeNode(label_node, direction, resize_vector)
 end
 
 function blue_prints.resize_labels(labels_from_blueprint, index)
-    if blue_prints.most_recent_circuitbox == nil then
-        print("no circuitbox detected")
-        return
-    end
-
+    if not is_session_and_box_valid() then return end
     local resize_delay = (blue_prints.time_delay_between_loops * 4)
     -- Base case: if we've processed all labels, return
     if index > #labels_from_blueprint then
@@ -637,17 +578,20 @@ function blue_prints.resize_labels(labels_from_blueprint, index)
     local label_in_blueprint = labels_from_blueprint[index]
 
     local label_node = blue_prints.getNthValue(label_nodes_in_box, index)
-
-    local amount_to_expand_x = label_in_blueprint.size.width - label_node.size.X
-    local amount_to_expand_y = label_in_blueprint.size.height - label_node.size.Y
-    local expansion_vector = Vector2(amount_to_expand_x, -amount_to_expand_y)
-
-    blue_prints.most_recent_circuitbox.GetComponentString("CircuitBox").ResizeNode(label_node, 2, expansion_vector) -- 2 is expand right
-    -- I dont know why, but if you dont have enough delay here, the labels will not resize properly
-    -- the second resize will somehow overwrite the other axis with its non-resized version.
-    -- ie if you were to resize a 256x256 into a 512x512, it would become a 256x512.
-    Timer.Wait(function () resize_label(label_node, 1, expansion_vector) end, resize_delay) -- the commands override each other if sent too fast. 1 is expand down.
-
+    if label_node ~= nil and label_in_blueprint ~= nil then
+        pcall(function ()
+            local amount_to_expand_x = label_in_blueprint.size.width - label_node.size.X
+            local amount_to_expand_y = label_in_blueprint.size.height - label_node.size.Y
+            local expansion_vector = Vector2(amount_to_expand_x, -amount_to_expand_y)
+            blue_prints
+                .most_recent_circuitbox
+                .GetComponentString("CircuitBox")
+                .ResizeNode(label_node, 2, expansion_vector)
+            Timer.Wait(function ()
+                pcall(function () resize_label(label_node, 1, expansion_vector) end)
+            end, resize_delay)
+        end)
+    end
     Timer.Wait(
         function () blue_prints.resize_labels(labels_from_blueprint, index + 1) end,
         resize_delay + blue_prints.time_delay_between_loops
@@ -655,119 +599,83 @@ function blue_prints.resize_labels(labels_from_blueprint, index)
 end
 
 function blue_prints.update_values_in_components(components_from_blueprint)
-    if blue_prints.most_recent_circuitbox == nil then
-        print("no circuitbox detected")
-        return
-    end
-
+    if not is_session_and_box_valid() then return end
     local components_in_box = blue_prints.most_recent_circuitbox.GetComponentString("CircuitBox").Components
 
     for index, component_in_box in ipairs(components_in_box) do
         local component_to_copy = components_from_blueprint[index]
-
-        local component_class_to_change = component_in_box.Item.GetComponentString(component_to_copy.class.name)
-        if component_class_to_change then
-            for attr, value in pairs(component_to_copy.class.attributes) do
-                -- print("  " .. attr .. ":", value)
-
-                -- print(component_class_to_change)
-                -- print(tostring(component_class_to_change[attr]))
-
-                local success = false
-                local result
-
-                -- print(attr)
-                local wifi_extra_props = { Range = true, LinkToChat = true, AllowCrossTeamCommunication = true }
-                local is_actually_editable = (component_to_copy.class.name == "WifiComponent" and wifi_extra_props[attr])
-                    or false
-                local prop = component_class_to_change.SerializableProperties[Identifier(attr)]
-                if not is_actually_editable and prop and prop.Attributes ~= nil then
-                    for propAttr in prop.Attributes do
-                        if tostring(propAttr):find("InGameEditable") then
-                            is_actually_editable = true
-                            break
-                        end
-                    end
-                end
-
-                if is_actually_editable then -- only attempt load if its actually editable
-                    -- First attempt (string version)
-                    if not success then
-                        success, result = pcall(function ()
-                            component_class_to_change[attr] = value
-                            return "String operation successful"
-                        end)
-                    end
-
-                    -- Second attempt (number version)
-                    if not success then
-                        success, result = pcall(function ()
-                            component_class_to_change[attr] = tonumber(value)
-                            return "Number operation successful"
-                        end)
-                    end
-
-                    -- Third attempt (bool version)
-                    if not success then
-                        success, result = pcall(function ()
-                            component_class_to_change[attr] = blue_prints.string_to_bool(value)
-                            return "Boolean operation successful"
-                        end)
-                    end
-
-                    -- oscillator is a special case because it uses enums
-                    if component_to_copy.class.name == "OscillatorComponent" then
-                        if tostring(attr) == "OutputType" then
-                            if value == "Pulse" then
-                                component_class_to_change.OutputType = component_class_to_change
-                                    .WaveType.Pulse
-                            end
-                            if value == "Sawtooth" then
-                                component_class_to_change.OutputType = component_class_to_change
-                                    .WaveType.Sawtooth
-                            end
-                            if value == "Sine" then
-                                component_class_to_change.OutputType = component_class_to_change
-                                    .WaveType.Sine
-                            end
-                            if value == "Square" then
-                                component_class_to_change.OutputType = component_class_to_change
-                                    .WaveType.Square
-                            end
-                            if value == "Triangle" then
-                                component_class_to_change.OutputType = component_class_to_change
-                                    .WaveType.Triangle
+        if component_to_copy then
+            local component_class_to_change = component_in_box.Item.GetComponentString(component_to_copy.class.name)
+            if component_class_to_change then
+                for attr, value in pairs(component_to_copy.class.attributes) do
+                    if not IGNORED_PROPERTIES[tostring(attr)] then
+                        local success = false
+                        local result
+                        local is_actually_editable = false
+                        local prop = component_class_to_change.SerializableProperties[Identifier(attr)]
+                        if prop ~= nil and prop.Attributes ~= nil then
+                            for attribute in prop.Attributes do
+                                if tostring(attribute) == "Barotrauma.InGameEditable" then
+                                    is_actually_editable = true
+                                    break
+                                end
                             end
                         end
-                        if tostring(attr) == "Frequency" then
-                            component_class_to_change.Frequency = tonumber(value)
-                        end
-                        success = true
-                    end
-
-                    if success then
-                        -- print("Operation succeeded:", result)
-                    else
-                        print("All operations failed. Last error: ", result)
-                        print("Component type that failed: ", component_class_to_change.name)
-                    end
-
-                    -- print("Game mode: ", Game.GameSession.GameMode.Name)
-                    if Game.GameSession ~= nil then -- a nil check for the sub editor
-                        local gameModeName = tostring(Game.GameSession.GameMode.Name)
-                        if not Game.GameSession.GameMode.IsSinglePlayer then -- these dont exist in single player so will cause a crash if not avoided.
-                            local property = component_class_to_change.SerializableProperties[Identifier(attr)]
-                            Networking.CreateEntityEvent(
-                                component_in_box.Item, Item.ChangePropertyEventData(property, component_class_to_change)
-                            )
+                        if is_actually_editable then
+                            if not success then
+                                success, result = pcall(function ()
+                                    component_class_to_change[attr] = value
+                                    return "String operation successful"
+                                end)
+                            end
+                            if not success then
+                                success, result = pcall(function ()
+                                    component_class_to_change[attr] = tonumber(value)
+                                    return "Number operation successful"
+                                end)
+                            end
+                            if not success then
+                                success, result = pcall(function ()
+                                    component_class_to_change[attr] = blue_prints.string_to_bool(value)
+                                    return "Boolean operation successful"
+                                end)
+                            end
+                            if component_to_copy.class.name == "OscillatorComponent" then
+                                if tostring(attr) == "OutputType" then
+                                    if value == "Pulse" then component_class_to_change.OutputType = component_class_to_change.WaveType.Pulse end
+                                    if value == "Sawtooth" then
+                                        component_class_to_change.OutputType = component_class_to_change.WaveType.Sawtooth
+                                    end
+                                    if value == "Sine" then component_class_to_change.OutputType = component_class_to_change.WaveType.Sine end
+                                    if value == "Square" then component_class_to_change.OutputType = component_class_to_change.WaveType.Square end
+                                    if value == "Triangle" then
+                                        component_class_to_change.OutputType = component_class_to_change.WaveType.Triangle
+                                    end
+                                end
+                                if tostring(attr) == "Frequency" then
+                                    component_class_to_change.Frequency = tonumber(value)
+                                end
+                                success = true
+                            end
+                            if not success then
+                                print("All operations failed. Last error: ", result)
+                                print("Component type that failed: ", component_class_to_change.name)
+                            end
+                            if Game.GameSession ~= nil then
+                                if not Game.GameSession.GameMode.IsSinglePlayer then
+                                    local property = component_class_to_change.SerializableProperties[Identifier(attr)]
+                                    Networking.CreateEntityEvent(
+                                        component_in_box.Item,
+                                        Item.ChangePropertyEventData(property, component_class_to_change)
+                                    )
+                                end
+                            end
                         end
                     end
                 end
             end
         end
     end
-
-    -- print("All values updated inside components.")
     has_load_completed_array["update_values_in_components_complete"] = true
 end
 
@@ -793,26 +701,13 @@ local function check_input_output_positions(expected_input_pos, expected_output_
         actual_input_pos_str = tostring(input_connection_node.Position)
         actual_output_pos_str = tostring(output_connection_node.Position)
     end
-
     if actual_input_pos_str == input_pos_str and actual_output_pos_str == output_pos_str then
-        -- print("Input/output nodes moved to correct positions")
         return true
-    else
-        -- print("Input/output nodes not in correct positions")
-        -- print("Expected input position: ", input_pos_str)
-        -- print("Actual input position: ", actual_input_pos_str)
-        -- print("Expected output position: ", output_pos_str)
-        -- print("Actual output position: ", actual_output_pos_str)
     end
     return false
 end
-
 function blue_prints.move_input_output_nodes(inputNodePos, outputNodePos, recursion_count)
-    if blue_prints.most_recent_circuitbox == nil then
-        print("no circuitbox detected")
-        return
-    end
-
+    if not is_session_and_box_valid() then return end
     local input_output_nodes = blue_prints.most_recent_circuitbox.GetComponentString("CircuitBox").InputOutputNodes
     local input_connection_node = blue_prints.getNthValue(input_output_nodes, 1)
     local output_connection_node = blue_prints.getNthValue(input_output_nodes, 2)
@@ -863,13 +758,7 @@ function blue_prints.move_input_output_nodes(inputNodePos, outputNodePos, recurs
 end
 
 function blue_prints.reset_io()
-    if blue_prints.most_recent_circuitbox == nil then
-        print("no circuitbox detected")
-        return false
-    end
-
-    -- Stage 1: Reset the labels on the input output panels
-    -- get the length of the inputs and outputs, and use that to make a generic empty dictionary
+    if not is_session_and_box_valid() then return false end
     local input_output_nodes = blue_prints.most_recent_circuitbox.GetComponentString("CircuitBox").InputOutputNodes
     local input_connection_node = blue_prints.getNthValue(input_output_nodes, 1)
     local output_connection_node = blue_prints.getNthValue(input_output_nodes, 2)
@@ -898,13 +787,8 @@ function blue_prints.reset_io()
 end
 
 function blue_prints.clear_circuitbox_recursive(batch_size, recursion_count)
-    -- this function removes all components, but does not change IO
-    if blue_prints.most_recent_circuitbox == nil then
-        print("no circuitbox detected")
-        return
-    end
-
-    batch_size = batch_size or 10 -- Default batch size of 10
+    if not is_session_and_box_valid() then return end
+    batch_size = batch_size or 10
     local circuit_box = blue_prints.most_recent_circuitbox.GetComponentString("CircuitBox")
     local something_cleared = false
 
@@ -1010,7 +894,7 @@ function blue_prints.construct_blueprint_steps(inputs, outputs, components, wire
     local step_start_time = nil
 
     local function check_timeout()
-        if step_start_time and Timer.GetTime() - step_start_time > TIMEOUT_PER_STEP then
+        if step_start_time and os.time() - step_start_time > TIMEOUT_PER_STEP then
             return true
         end
         return false
@@ -1023,6 +907,10 @@ function blue_prints.construct_blueprint_steps(inputs, outputs, components, wire
 
     local function check_progress()
         -- Check for timeouts
+        if not is_session_and_box_valid() then
+            print("Blueprint loading aborted: Session ended or circuitbox removed.")
+            return
+        end
         if check_timeout() then
             print("Step has timed out.")
             end_build_testing_and_cleanup()
@@ -1034,7 +922,7 @@ function blue_prints.construct_blueprint_steps(inputs, outputs, components, wire
             or not has_load_completed_array["clear_IO_label_complete"] then
             if not steps_started["clear"] then
                 steps_started["clear"] = true
-                step_start_time = Timer.GetTime()
+                step_start_time = os.time()
                 blue_prints.clear_circuitbox()
             end
             return Timer.Wait(check_progress, blue_prints.time_delay_between_loops)
@@ -1046,26 +934,24 @@ function blue_prints.construct_blueprint_steps(inputs, outputs, components, wire
         if not has_load_completed_array["add_components_complete"] then
             if not steps_started["components"] then
                 steps_started["components"] = true
-                step_start_time = Timer.GetTime()
+                step_start_time = os.time()
                 blue_prints.add_all_components_to_circuitbox(components)
             end
         end
-
         -- Parallel Step: Add labels
         if not has_load_completed_array["add_labels_complete"] then
             if not steps_started["labels"] then
                 steps_started["labels"] = true
-                step_start_time = Timer.GetTime()
+                step_start_time = os.time()
                 blue_prints.add_labels_to_circuitbox_recursive(labels, 1)
             end
         end
-
         -- Parallel Step: Change I/O labels
         if not has_load_completed_array["change_input_output_labels_complete"] then
             if not steps_started["io_labels"] then
                 steps_started["io_labels"] = true
-                step_start_time = Timer.GetTime()
-                blue_prints.change_input_output_labels(inputs, outputs)
+                step_start_time = os.time()
+                blue_prints.change_input_output_labels(inputs, outputs, 0)
             end
         end
 
@@ -1075,35 +961,32 @@ function blue_prints.construct_blueprint_steps(inputs, outputs, components, wire
         if has_load_completed_array["add_components_complete"] and not has_load_completed_array["add_wires_complete"] then
             if not steps_started["wires"] then
                 steps_started["wires"] = true
-                step_start_time = Timer.GetTime()
+                step_start_time = os.time()
                 blue_prints.add_wires_to_circuitbox_recursive(wires, 1)
             end
         end
-
         -- Update component values (needs components)
         if has_load_completed_array["add_components_complete"]
             and not has_load_completed_array["update_values_in_components_complete"] then
             if not steps_started["update_values"] then
                 steps_started["update_values"] = true
-                step_start_time = Timer.GetTime()
+                step_start_time = os.time()
                 blue_prints.update_values_in_components(components)
             end
         end
-
         -- Rename labels (needs labels)
         if has_load_completed_array["add_labels_complete"] and not has_load_completed_array["rename_labels_complete"] then
             if not steps_started["rename"] then
-                step_start_time = Timer.GetTime()
+                step_start_time = os.time()
                 steps_started["rename"] = true
                 blue_prints.rename_all_labels_in_circuitbox(labels, 1)
             end
         end
-
         -- Move I/O nodes (needs I/O labels)
         if has_load_completed_array["change_input_output_labels_complete"]
             and not has_load_completed_array["move_input_output_nodes_complete"] then
             if not steps_started["move_nodes"] then
-                step_start_time = Timer.GetTime()
+                step_start_time = os.time()
                 steps_started["move_nodes"] = true
                 local initial_recursion_count = 0
                 blue_prints.move_input_output_nodes(inputNodePos, outputNodePos, initial_recursion_count)
@@ -1117,7 +1000,7 @@ function blue_prints.construct_blueprint_steps(inputs, outputs, components, wire
             and has_load_completed_array["add_wires_complete"]
             and not has_load_completed_array["resize_labels_complete"] then
             if not steps_started["resize"] then
-                step_start_time = Timer.GetTime()
+                step_start_time = os.time()
                 steps_started["resize"] = true
                 blue_prints.resize_labels(labels, 1)
             end
@@ -1154,9 +1037,7 @@ function blue_prints.construct_blueprint(provided_path)
     end
 
     local isValid, message = blue_prints.validate_blueprint_file(provided_path)
-    if isValid then
-        -- print("Blueprint file is valid")
-    else
+    if not isValid then
         print("Blueprint validation failed: " .. message)
         GUI.AddMessage('Blueprint File Invalid', Color.Red)
         return
@@ -1252,11 +1133,11 @@ function blue_prints.delayed_loading_complete_array_check()
             'Your circuit has failed to load. One of the load functions has failed to complete. Hit F3 for more details. \n \nTry loading it again. \n\nBarotrauma circuitbox code is sensitive to sending too many commands too fast. Try slowing things down with the delay slider (above the load button) and try again. This can help on laggy servers. \n \nIf the problem persists please report this bug on the steam workshop page. Include a download link to your saved blueprint file and a screenshot of your console text (you can see that by hitting F3)',
             { 'OK' }
         )
-
-        local ok_button = message_box.Buttons[0] or message_box.Buttons[1]
-
-        ok_button.OnClicked = function ()
-            message_box.Close()
+        local ok_button = message_box.Buttons[1]
+        if ok_button then
+            ok_button.OnClicked = function ()
+                message_box.Close()
+            end
         end
 
         for key, value in pairs(has_load_completed_array) do
@@ -1271,10 +1152,7 @@ function blue_prints.delayed_loading_complete_unit_test()
         -- run a unit test here to make sure it works
         local load_test_results = blue_prints.loading_complete_unit_test(path_to_loaded_file, xml_of_loaded_circuit)
         print("Passed loading unit test: " .. tostring(load_test_results))
-
-        if load_test_results then
-            -- GUI.AddMessage('Load Complete!', Color.White)
-        else
+        if not load_test_results then
             GUI.AddMessage('Load Failed!', Color.Red)
 
             local message_box = GUI.MessageBox(
@@ -1282,13 +1160,12 @@ function blue_prints.delayed_loading_complete_unit_test()
                 'Your circuit has failed to load.\n\nYour blueprint file might be from an earlier version of Blueprints and nothing is actually wrong. Try saving it again (overwriting the original) to update your blueprint file to the latest version.\n\nIf you are certain your file is up to date try loading it again. Do not move or change anything during loading: the loaded circuit must match the blueprint file EXACTLY in order for you not to see this message.\n\nThis also means if the inputs change any values in any component the unit test will also fail. Same thing if you have some value that changes over time, like RGB or timing values from an oscillator. So the circuit might still be ok, it just does not match your save exactly.\n\nBarotrauma circuitbox code is sensitive to sending too many commands too fast. Try slowing things down with the delay slider (above the load button) and try again.\n\nIf none of these exceptions apply and the problem persists please report this bug on the steam workshop page or the discord. Include a download link to your saved blueprint file and a screenshot of your console text (you can see that by hitting F3)',
                 { 'OK' }
             )
-
-            local ok_button = message_box.Buttons[0] or message_box.Buttons[1]
-
-            ok_button.OnClicked = function ()
-                message_box.Close()
+            local ok_button = message_box.Buttons[1]
+            if ok_button then
+                ok_button.OnClicked = function ()
+                    message_box.Close()
+                end
             end
-
             for key, value in pairs(has_load_completed_array) do
                 print(tostring(key) .. ": " .. tostring(value))
             end

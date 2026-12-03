@@ -4,6 +4,9 @@ if SERVER then return end -- prevents it from running on the server
 local STRING_START = "<<<STRINGSTART>>>"
 local STRING_END = "<<<STRINGEND>>>"
 
+-- Properties that are hidden/unused inside CircuitBox components
+local IGNORED_PROPERTIES = { ["Range"] = true, ["LinkToChat"] = true }
+
 -- Encodes a string to be safely stored in XML attributes
 local function encodeAttributeString(str)
     if str == nil then return "" end
@@ -174,35 +177,6 @@ local function find_id_within_component(component_string)
     end
 end
 
-local function find_specific_component(xmlContent, target_component)
-    -- Split the XML content into lines
-    local lines = {}
-    for line in string.gmatch(xmlContent, "[^\r\n]+") do
-        table.insert(lines, line)
-    end
-
-    -- Define the pattern to match the component
-    local pattern = "<Component.-/->"
-
-    -- Initialize counters
-    local count = 0
-
-    -- Iterate through each line to find the specific component
-    for i, line in ipairs(lines) do
-        -- Check for components in the current line
-        for component in string.gmatch(line, pattern) do
-            count = count + 1
-            if count == target_component then
-                -- Return both the line number and the line content
-                return i, line
-            end
-        end
-    end
-
-    -- Return nil, nil if the component was not found
-    return nil, nil
-end
-
 local function count_component_number(xmlContent)
     -- Define the pattern to match the component
     local pattern = "<Component.-/->"
@@ -218,28 +192,7 @@ local function count_component_number(xmlContent)
     return count
 end
 
-local function swap_lines_in_string(xmlContent, line1, line2)
-    -- Split the text into lines
-    local lines = {}
-    for line in string.gmatch(xmlContent, "[^\r\n]+") do
-        table.insert(lines, line)
-    end
-
-    -- Swap the specified lines
-    if line1 <= #lines and line2 <= #lines then
-        lines[line1], lines[line2] = lines[line2], lines[line1]
-    else
-        print("Error: Line numbers out of range.")
-    end
-
-    -- Join the lines back into a single string
-    local swapped_text = table.concat(lines, "\n")
-
-    return swapped_text
-end
-
 local function put_components_in_order(xmlContent)
-    local number_of_components = count_component_number(xmlContent)
 
     -- Define the pattern to match the component
     local pattern = "<Component.-/->"
@@ -261,13 +214,7 @@ local function put_components_in_order(xmlContent)
         return tonumber(find_id_within_component(a)) < tonumber(find_id_within_component(b))
     end)
 
-    -- Join the lines back into a single string
-    local xmlNew = table.concat(beforeLines, "\n") .. table.concat(componentLines, "\n")
-        .. table.concat(afterLines, "\n")
-
-    -- print(xmlNew)
-
-    return xmlNew
+    return table.concat(beforeLines, "\n") .. table.concat(componentLines, "\n") .. table.concat(afterLines, "\n")
 end
 
 local function remove_attribute_from_components(xmlContent, attributeName)
@@ -416,8 +363,7 @@ function blue_prints.prepare_circuitbox_xml_for_saving()
         -- Add the class name to component
         local class_name = nil
         for value in component.Item.Components do
-            local target_string = tostring(value)
-            local target_string = target_string:match("([^%.]+)$")
+            local target_string = tostring(value):match("([^%.]+)$")
             if string.find(target_string, "Component") then
                 class_name = target_string
                 break
@@ -427,37 +373,33 @@ function blue_prints.prepare_circuitbox_xml_for_saving()
             circuitbox_xml = add_encoded_attribute_to_component(circuitbox_xml, component.ID, 'Class', class_name)
         else
             print(
-                "Error: couldn't find class name! Report this bug on the workshop page please! Component causing the problem: "
-                    .. tostring(component.Item.Prefab.Identifier)
+                "Error: couldn't find class name! Component causing the problem: " .. tostring(
+                        component.Item.Prefab.Identifier
+                    )
             )
         end
-
-        -- Add any values stored inside the component using SerializableProperties (sandbox-safe)
-        local wifi_extra_props = { Range = true, LinkToChat = true, AllowCrossTeamCommunication = true }
-        for comp in component.Item.Components do
-            local is_wifi = tostring(comp):find("WifiComponent") ~= nil
-            for propName, prop in pairs(comp.SerializableProperties) do
-                local field_name = tostring(prop.Name)
-                local should_save = is_wifi and wifi_extra_props[field_name]
-
-                if not should_save and prop.Attributes ~= nil then
-                    for attr in prop.Attributes do
-                        if tostring(attr):find("InGameEditable") then
-                            should_save = true
-                            break
+        -- Add editable values stored inside the component (ValueTuple-safe for v1.15+)
+        for item_comp in component.Item.Components do
+            for prop_key, prop_val in pairs(item_comp.SerializableProperties) do
+                local field_name = tostring(prop_key)
+                if not IGNORED_PROPERTIES[field_name] then
+                    local is_editable = false
+                    if prop_val.Attributes ~= nil then
+                        for attribute in prop_val.Attributes do
+                            if tostring(attribute) == "Barotrauma.InGameEditable" then
+                                is_editable = true
+                                break
+                            end
                         end
                     end
-                end
-
-                if should_save then
-                    local field_value = tostring(prop.GetValue(comp))
-
-                    field_name = blue_prints.clean_string_except_newlines(field_name)
-                    field_value = blue_prints.clean_string_except_newlines(field_value)
-
-                    circuitbox_xml = add_encoded_attribute_to_component(
-                        circuitbox_xml, component.ID, field_name, field_value
-                    )
+                    if is_editable then
+                        local field_value = tostring(prop_val.GetValue(item_comp))
+                        field_name = blue_prints.clean_string_except_newlines(field_name)
+                        field_value = blue_prints.clean_string_except_newlines(field_value)
+                        circuitbox_xml = add_encoded_attribute_to_component(
+                            circuitbox_xml, component.ID, field_name, field_value
+                        )
+                    end
                 end
             end
         end

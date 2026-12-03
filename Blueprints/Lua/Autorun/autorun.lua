@@ -15,11 +15,6 @@ blue_prints.most_recently_used_blueprint_name = nil
 blue_prints.most_recent_folder = "[Root Directory]"
 blue_prints.unit_tests_enabled = false
 
-
---dofile(blue_prints.path .. "/Lua/gui/cs_required_warning.lua")
-
---if CSActive then --CSActive is if csharp scripts are enabled. This mod requires them.
-
 -- setup
 dofile(blue_prints.path .. "/Lua/register_types.lua")
 dofile(blue_prints.path .. "/Lua/utilities/read_write.lua")
